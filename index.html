@@ -369,11 +369,12 @@ tbody td input:focus,tbody td select:focus{border-bottom-color:var(--accent)}
           <div class="field"><label>As Of Date</label><input type="date" id="progressDate" oninput="recalc()"></div>
         </div>
         <div class="mini-grid">
-          <div class="mini-box"><div class="mini-label">Ahead / Behind</div><div class="mini-val" id="p-ahead">--</div></div>
+          <div class="mini-box"><div class="mini-label">Finished vs Plan</div><div class="mini-val" id="p-ahead">--</div></div>
           <div class="mini-box"><div class="mini-label">Remaining</div><div class="mini-val" id="p-remain">--</div></div>
           <div class="mini-box"><div class="mini-label">Pace Needed</div><div class="mini-val" id="p-pace">--</div></div>
           <div class="mini-box"><div class="mini-label">Capacity / Shift</div><div class="mini-val" id="p-cap">--</div></div>
         </div>
+        <div class="qresult reality show" id="progressWip"></div>
         <div class="qresult reality" id="progressResult"></div>
       </div>
     </div>
@@ -2005,7 +2006,25 @@ function recalc(){
   save();
 }
 
+function renderProgressWip(){
+  const result=document.getElementById('progressWip');
+  const active=workOrders.map(normalizeWO).filter(w=>w.status!=='Complete'&&w.currentOp!=='COMPLETE');
+  if(!active.length){
+    result.innerHTML='<strong>Work in process</strong><br>No active travelers entered.';
+    return;
+  }
+  result.innerHTML='<strong>Work in process</strong><br>'+active.map(w=>{
+    const qty=Math.max(0,parseInt(w.qty)||0);
+    const done=Math.min(qty,woCurrentDone(w));
+    const op=w.currentOp?'OP '+escHtml(w.currentOp):'No operation';
+    const next=nextRouteOp(w.currentOp);
+    const nextText=next==='COMPLETE'?'job complete':(next?'OP '+escHtml(next):'not set');
+    return `<div><b>${escHtml(w.num||'Unnamed traveler')}</b>: ${done}/${qty} done at ${op}; ${qty-done} still at ${op}; next ${nextText}.</div>`;
+  }).join('');
+}
+
 function updateProgressReality(){
+  renderProgressWip();
   const tp=parseInt(document.getElementById('totalParts').value)||0;
   const dpw=parseInt(document.getElementById('daysPerWeek').value)||5;
   const s=document.getElementById('startDate').value;
@@ -2062,11 +2081,11 @@ function updateProgressReality(){
   setMini('p-pace',reqPace>0?reqPace.toFixed(1)+'/shift':'--');
   setMini('p-cap',cap>0?(actualMin>0?cap.toFixed(2):cap.toLocaleString())+'/shift':'--');
 
-  let cls='qresult reality show', headline='On track';
+  let cls='qresult reality show', headline='Finished output on pace';
   if(remaining<=0){ headline='Job complete'; cls='qresult reality show'; }
   else if(noCapacity){ headline='Need cycle data'; cls='qresult reality warn show'; }
   else if(impossible||projectedLate||remainingDays<=0){ headline='At risk'; cls='qresult reality bad show'; }
-  else if(ahead<0){ headline='Watch closely'; cls='qresult reality warn show'; }
+  else if(ahead<0){ headline='Finished output behind plan; check work in process'; cls='qresult reality warn show'; }
 
   const finishText=finishIso?`Estimated finish: <b>${finishIso}</b>`:'Estimated finish: <b>unknown</b>';
   result.className=cls;
