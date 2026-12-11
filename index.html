@@ -521,7 +521,7 @@ tbody td input:focus,tbody td select:focus{border-bottom-color:var(--accent)}
         <input type="text" id="ai-input" placeholder="e.g. Are we on track? What if we add 50 parts?" style="flex:1;background:var(--bg);border:1px solid var(--border2);border-radius:var(--radius-sm);color:var(--text);padding:9px 11px;font-family:var(--sans);font-size:13px;outline:none" onkeydown="if(event.key==='Enter') askAI()">
         <button class="btn btn-green" onclick="askAI()" id="ask-btn">Ask</button>
       </div>
-      <div class="tip" style="margin-top:12px;font-family:var(--mono)" id="app-version-info">MGP | Version v49-assistant-ui | Build 2026.12.11.01 | Cache v49</div>
+      <div class="tip" style="margin-top:12px;font-family:var(--mono)" id="app-version-info">MGP | Version v50-forecast-scope | Build 2026.12.11.02 | Cache v50</div>
     </div>
   </div>
 
@@ -1383,6 +1383,7 @@ function localAssistantJobStatusAnswer(q){
     `- Planned parts: ${tp||'not set'}`,
     `- Traveler quantity: ${woQty}`,
     `- Not yet on travelers: ${unreleased}`,
+    `- Forecast scope: ${tp||woQty} parts in this plan`,
     `- Travelers by op: ${travelerStats.currentText}`,
     `- Ready to advance: ${travelerStats.readyText}`,
     `- Recorded completed op steps: ${completed.total}/${completed.possible}`
@@ -1391,9 +1392,11 @@ function localAssistantJobStatusAnswer(q){
     lines.push(`- Bottleneck: OP ${stats.bottleneckOp.num}, ${stats.bottleneck.toFixed(1)} hr`);
   }
   if(forecast?.projectedFinish){
-    lines.push(`- Operation-based finish if unreleased parts are available now: ${forecast.projectedFinish}`);
+    lines.push(unreleased>0
+      ? `- Operation-based finish if unreleased parts are available now: ${forecast.projectedFinish}`
+      : `- Operation-based projected finish for this ${tp||woQty}-part plan: ${forecast.projectedFinish}`);
     if(unreleased>0) lines.push('- Actual finish depends on when unreleased parts arrive; deadline margin is not yet reliable.');
-    else if(forecast.margin!==null) lines.push(`- Deadline margin: ${forecast.margin} working day(s)`);
+    else if(forecast.margin!==null) lines.push(`- Deadline margin for this ${tp||woQty}-part plan: ${forecast.margin} working day(s)`);
   }
   if(!workOrders.length) lines.push('- No travelers entered yet.');
   return lines.join('\n');
@@ -1473,7 +1476,7 @@ function localAssistantScheduleRiskAnswer(q){
   const forecast=timeFrameForecast(parts,stats);
   const travelerStats=travelerReadinessStats();
   const completed=completedOperationStats();
-  const lines=['Local planner risk:'];
+  const lines=['Local planner risk:',`- Forecast scope: ${parts} parts in this plan.`];
   if(stats?.bottleneckOp){
     const op=stats.bottleneckOp;
     lines.push(`- Biggest risk: OP ${op.num} is the bottleneck at ${stats.bottleneck.toFixed(1)} hr.`);
@@ -1483,12 +1486,14 @@ function localAssistantScheduleRiskAnswer(q){
     lines.push('- Biggest risk: operation times are incomplete, so the bottleneck cannot be identified yet.');
   }
   if(forecast?.projectedFinish){
-    lines.push(`- Operation-based finish if unreleased parts are available now: ${forecast.projectedFinish}.`);
+    lines.push(unreleased>0
+      ? `- Operation-based finish if unreleased parts are available now: ${forecast.projectedFinish}.`
+      : `- Operation-based projected finish for this ${parts}-part plan: ${forecast.projectedFinish}.`);
     if(unreleased>0) lines.push(`- ${unreleased} parts are not yet on travelers; actual finish depends on their arrival date.`);
     else if(forecast.margin!==null){
       lines.push(forecast.margin>=0
-        ? `- Deadline margin: ${forecast.margin} working day(s) available.`
-        : `- Deadline risk: ${Math.abs(forecast.margin)} working day(s) late at current load.`);
+        ? `- Deadline margin for this ${parts}-part plan: ${forecast.margin} working day(s) available.`
+        : `- Deadline risk for this ${parts}-part plan: ${Math.abs(forecast.margin)} working day(s) late at current load.`);
     }
   }
   lines.push(`- Current WIP: ${travelerStats.currentText}.`);
