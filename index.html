@@ -423,7 +423,7 @@ tbody td input:focus,tbody td select:focus{border-bottom-color:var(--accent)}
     </div>
     <div class="card-body">
       <div class="qresult reality show" id="insertCapacitySummary" aria-live="polite"></div>
-      <p class="tip" style="margin-bottom:11px">Usage per part calculates inserts/tools needed. On hand is entered as packs, so order quantity is also packs.</p>
+      <p class="tip" style="margin-bottom:11px">Usage per part calculates inserts/tools needed. On Hand Packs left blank counts as 0. In-house inserts do not limit stock capacity.</p>
       <div class="tbl-wrap">
         <table class="stack-table"><thead><tr><th>Pocket</th><th>Tool / Insert</th><th>Op</th><th>Type</th><th>Supply</th><th>Pack Size</th><th>Usage/Part</th><th>Total Needed</th><th>On Hand Packs</th><th>To Order Packs</th><th></th></tr></thead>
         <tbody id="toolBody"><tr class="empty-row"><td colspan="11">No tooling — click "+ Add Tool" to begin</td></tr></tbody></table>
@@ -530,7 +530,7 @@ tbody td input:focus,tbody td select:focus{border-bottom-color:var(--accent)}
         <input type="text" id="ai-input" placeholder="e.g. Are we on track? What if we add 50 parts?" style="flex:1;background:var(--bg);border:1px solid var(--border2);border-radius:var(--radius-sm);color:var(--text);padding:9px 11px;font-family:var(--sans);font-size:13px;outline:none" onkeydown="if(event.key==='Enter') askAI()">
         <button class="btn btn-green" onclick="askAI()" id="ask-btn">Ask</button>
       </div>
-      <div class="tip" style="margin-top:12px;font-family:var(--mono)" id="app-version-info">MGP | Version v54-insert-emphasis | Build 2026.12.11.06 | Cache v54</div>
+      <div class="tip" style="margin-top:12px;font-family:var(--mono)" id="app-version-info">MGP | Version v55-insert-stock-rules | Build 2026.12.11.07 | Cache v55</div>
     </div>
   </div>
 
@@ -1974,13 +1974,15 @@ function toolOrderCalc(t,tp){
   return {u,pk,oh,tn,packs,to,inHouse};
 }
 function insertInventoryCapacity(){
-  const configured=tools.filter(t=>String(t.type||'insert').toLowerCase()==='insert'
+  const inserts=tools.filter(t=>String(t.type||'insert').toLowerCase()==='insert'
     && [t.pocket,t.desc,t.op,t.usage,t.onhand].some(v=>String(v??'').trim()!==''));
+  const inHouse=inserts.filter(t=>t.supply==='inhouse'||t.inHouse===true);
+  const configured=inserts.filter(t=>t.supply!=='inhouse'&&t.inHouse!==true);
   const missingFields=t=>{
     const fields=[];
     if(!Number.isFinite(Number(t.usage))||Number(t.usage)<=0) fields.push('Usage/Part');
     if(!Number.isInteger(Number(t.unit))||Number(t.unit)<=0) fields.push('Pack Size');
-    if(String(t.onhand??'').trim()===''||!Number.isFinite(Number(t.onhand))||Number(t.onhand)<0) fields.push('On Hand Packs');
+    if(!Number.isFinite(Number(t.onhand))||Number(t.onhand)<0) fields.push('On Hand Packs');
     return fields;
   };
   const incomplete=configured.map(t=>({tool:t,fields:missingFields(t)})).filter(x=>x.fields.length);
@@ -1990,14 +1992,15 @@ function insertInventoryCapacity(){
     const parts=Math.floor(pieces/Number(t.usage));
     return !min||parts<min.parts?{tool:t,parts,pieces}:min;
   },null);
-  return {configured:configured.length,complete:complete.length,incomplete,limiting};
+  return {configured:configured.length,complete:complete.length,incomplete,limiting,inHouse:inHouse.length};
 }
 function renderInsertCapacitySummary(){
   const box=document.getElementById('insertCapacitySummary');
   const capacity=insertInventoryCapacity();
   const planned=Math.max(0,parseInt(document.getElementById('totalParts').value)||0);
+  const inHouseNote=capacity.inHouse?`<br><span class="tip">${capacity.inHouse} in-house insert row(s) are available as needed and do not limit this count.</span>`:'';
   if(!capacity.configured){
-    box.innerHTML='<strong>Parts supported by insert inventory</strong><br>Add insert rows with pack size, usage per part, and on-hand packs.';
+    box.innerHTML=`<strong>Parts supported by purchase insert inventory</strong><br>No purchase insert stock limit is entered.${inHouseNote}`;
     return;
   }
   if(capacity.incomplete.length){
@@ -2007,7 +2010,7 @@ function renderInsertCapacitySummary(){
       const op=tool.op?` (OP ${escHtml(tool.op)})`:'';
       return `<li>${label}${op}: ${fields.join(', ')}</li>`;
     }).join('');
-    box.innerHTML=`<strong>Parts supported by insert inventory</strong><br><span class="tool-capacity-value">—</span><br>Complete these ${capacity.incomplete.length} insert row(s) to calculate a total:<ul>${missing}</ul>${known}`;
+    box.innerHTML=`<strong>Parts supported by purchase insert inventory</strong><br><span class="tool-capacity-value">—</span><br>Complete these ${capacity.incomplete.length} purchase insert row(s) to calculate a total:<ul>${missing}</ul>${known}${inHouseNote}`;
     return;
   }
   const limit=capacity.limiting;
@@ -2017,7 +2020,7 @@ function renderInsertCapacitySummary(){
     ? `Covers all ${planned.toLocaleString()} planned parts.`
     : `Short by ${(planned-limit.parts).toLocaleString()} parts for the ${planned.toLocaleString()}-part plan.`)
     :'Enter Total Parts on Plan to compare with this job.';
-  box.innerHTML=`<strong>Parts supported by insert inventory</strong><br><span class="tool-capacity-value">${limit.parts.toLocaleString()}</span> parts<br>Limiting insert: ${label}${op}. ${coverage}<br><span class="tip">Based on the lowest capacity across ${capacity.complete} insert row(s); each row is treated as separate stock.</span>`;
+  box.innerHTML=`<strong>Parts supported by purchase insert inventory</strong><br><span class="tool-capacity-value">${limit.parts.toLocaleString()}</span> parts<br>Limiting insert: ${label}${op}. ${coverage}<br><span class="tip">Based on the lowest capacity across ${capacity.complete} purchase insert row(s); each row is treated as separate stock.</span>${inHouseNote}`;
 }
 function addTool(){ toolC++; tools.push({id:toolC,pocket:'',desc:'',op:'',type:'insert',supply:'purchase',unit:'10',usage:'',onhand:''}); renderTools(); recalc(); }
 function removeTool(id){ tools=tools.filter(t=>t.id!==id); renderTools(); recalc(); }
