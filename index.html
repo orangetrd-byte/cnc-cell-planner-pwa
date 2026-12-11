@@ -531,7 +531,7 @@ tbody td input:focus,tbody td select:focus{border-bottom-color:var(--accent)}
         <input type="text" id="ai-input" placeholder="e.g. Are we on track? What if we add 50 parts?" style="flex:1;background:var(--bg);border:1px solid var(--border2);border-radius:var(--radius-sm);color:var(--text);padding:9px 11px;font-family:var(--sans);font-size:13px;outline:none" onkeydown="if(event.key==='Enter') askAI()">
         <button class="btn btn-green" onclick="askAI()" id="ask-btn">Ask</button>
       </div>
-      <div class="tip" style="margin-top:12px;font-family:var(--mono)" id="app-version-info">MGP | Version v52-insert-capacity | Build 2026.12.11.04 | Cache v52</div>
+      <div class="tip" style="margin-top:12px;font-family:var(--mono)" id="app-version-info">MGP | Version v53-insert-details | Build 2026.12.11.05 | Cache v53</div>
     </div>
   </div>
 
@@ -1977,13 +1977,21 @@ function toolOrderCalc(t,tp){
 function insertInventoryCapacity(){
   const configured=tools.filter(t=>String(t.type||'insert').toLowerCase()==='insert'
     && [t.pocket,t.desc,t.op,t.usage,t.onhand].some(v=>String(v??'').trim()!==''));
-  const complete=configured.filter(t=>Number(t.usage)>0&&String(t.onhand??'').trim()!==''&&Number(t.unit)>0);
+  const missingFields=t=>{
+    const fields=[];
+    if(!Number.isFinite(Number(t.usage))||Number(t.usage)<=0) fields.push('Usage/Part');
+    if(!Number.isInteger(Number(t.unit))||Number(t.unit)<=0) fields.push('Pack Size');
+    if(String(t.onhand??'').trim()===''||!Number.isFinite(Number(t.onhand))||Number(t.onhand)<0) fields.push('On Hand Packs');
+    return fields;
+  };
+  const incomplete=configured.map(t=>({tool:t,fields:missingFields(t)})).filter(x=>x.fields.length);
+  const complete=configured.filter(t=>!missingFields(t).length);
   const limiting=complete.reduce((min,t)=>{
     const pieces=Math.floor(Math.max(0,Number(t.onhand))*Number(t.unit));
     const parts=Math.floor(pieces/Number(t.usage));
     return !min||parts<min.parts?{tool:t,parts,pieces}:min;
   },null);
-  return {configured:configured.length,complete:complete.length,missing:configured.length-complete.length,limiting};
+  return {configured:configured.length,complete:complete.length,incomplete,limiting};
 }
 function renderInsertCapacitySummary(){
   const box=document.getElementById('insertCapacitySummary');
@@ -1993,9 +2001,14 @@ function renderInsertCapacitySummary(){
     box.innerHTML='<strong>Parts supported by insert inventory</strong><br>Add insert rows with pack size, usage per part, and on-hand packs.';
     return;
   }
-  if(capacity.missing){
-    const known=capacity.limiting?` Lowest entered limit: ${capacity.limiting.parts.toLocaleString()} parts.`:'';
-    box.innerHTML=`<strong>Parts supported by insert inventory</strong><br><span class="tool-capacity-value">—</span><br>${capacity.missing} insert row(s) need usage, pack size, or on-hand packs.${known}`;
+  if(capacity.incomplete.length){
+    const known=capacity.limiting?`Complete rows already limit capacity to at most ${capacity.limiting.parts.toLocaleString()} parts (${escHtml(capacity.limiting.tool.desc||capacity.limiting.tool.pocket||'Unnamed insert')}). This is not the total yet.`:'';
+    const missing=capacity.incomplete.map(({tool,fields})=>{
+      const label=escHtml(tool.desc||tool.pocket||'Unnamed insert');
+      const op=tool.op?` (OP ${escHtml(tool.op)})`:'';
+      return `<li>${label}${op}: ${fields.join(', ')}</li>`;
+    }).join('');
+    box.innerHTML=`<strong>Parts supported by insert inventory</strong><br><span class="tool-capacity-value">—</span><br>Complete these ${capacity.incomplete.length} insert row(s) to calculate a total:<ul>${missing}</ul>${known}`;
     return;
   }
   const limit=capacity.limiting;
