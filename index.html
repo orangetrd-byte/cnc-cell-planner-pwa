@@ -363,6 +363,7 @@ tbody td input:focus,tbody td select:focus{border-bottom-color:var(--accent)}
           <div class="field"><label>Actual Cycle Time (optional)</label><input type="number" id="actualCycle" min="0" step="0.01" placeholder="0.00" oninput="recalc()"></div>
           <div class="field"><label>Actual Cycle Unit</label><select id="actualCycleUnit" onchange="recalc()"><option value="min">min / part</option><option value="hr">hr / part</option></select></div>
         </div>
+        <p class="tip">Enter repeat run time per finished part here. Put one-time setup time on the Operations tab.</p>
         <div class="frow" style="margin-top:10px">
           <div class="field"><label>Machine Uptime %</label><input type="number" id="uptimePct" min="1" max="100" value="85" oninput="recalc()"></div>
           <div class="field"><label>As Of Date</label><input type="date" id="progressDate" oninput="recalc()"></div>
@@ -2040,7 +2041,7 @@ function updateProgressReality(){
   const plan=jobCapacity(remaining,includeSetup,uptime,true);
   let cap=0,cycleSource='no cycle data',fitWarnings=[];
   if(actualMin>0){
-    cap=Math.floor((netShiftMinutes()*uptime)/actualMin);
+    cap=(netShiftMinutes()*uptime)/actualMin;
     cycleSource='actual cycle';
   }else if(plan){
     const b=plan.bottleneck;
@@ -2059,7 +2060,7 @@ function updateProgressReality(){
   setMini('p-ahead',(ahead>=0?'+':'')+ahead.toLocaleString());
   setMini('p-remain',remaining.toLocaleString());
   setMini('p-pace',reqPace>0?reqPace.toFixed(1)+'/shift':'--');
-  setMini('p-cap',cap>0?cap.toLocaleString()+'/shift':'--');
+  setMini('p-cap',cap>0?(actualMin>0?cap.toFixed(2):cap.toLocaleString())+'/shift':'--');
 
   let cls='qresult reality show', headline='On track';
   if(remaining<=0){ headline='Job complete'; cls='qresult reality show'; }
@@ -2073,7 +2074,7 @@ function updateProgressReality(){
     <strong>${headline}</strong><br>
     Planned finished qty by now: <b>${plannedByNow.toLocaleString()}</b> &nbsp;|&nbsp; Finished job qty: <b>${done.toLocaleString()}</b> &nbsp;|&nbsp; Scrap/rework: <b>${scrap.toLocaleString()}</b><br>
     Remaining working days: <b>${remainingDays}</b> &nbsp;|&nbsp; Remaining shifts: <b>${remainingShifts}</b> &nbsp;|&nbsp; Required from here: <b>${reqPace>0?reqPace.toFixed(2):'--'} parts/shift</b> &nbsp;|&nbsp; Needed cycle: <b>${reqCycle>0?formatCycleTime(reqCycle)+'/part':'--'}</b><br>
-    Reality capacity using ${cycleSource}: <b>${cap>0?cap.toLocaleString():'--'} parts/shift</b> at <b>${Math.round(uptime*100)}%</b> uptime. ${finishText}
+    Reality capacity using ${cycleSource}: <b>${cap>0?(actualMin>0?cap.toFixed(2):cap.toLocaleString()):'--'} parts/shift</b> at <b>${Math.round(uptime*100)}%</b> uptime. ${finishText}
     ${projectedLate?`<br><span style="color:var(--red)">Projected finish is after the deadline (${e}). Add overtime, improve cycle time, or add capacity.</span>`:''}
     ${impossible&&!projectedLate?'<br><span style="color:var(--red)">Current bottleneck capacity is below the pace needed from here.</span>':''}
     ${fitWarnings.length?`<br><span style="color:var(--red)">${fitWarnings.join(' ')}</span>`:''}
