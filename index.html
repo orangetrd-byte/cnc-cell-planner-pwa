@@ -168,6 +168,8 @@ tbody td input:focus,tbody td select:focus{border-bottom-color:var(--accent)}
 .ai-copy{display:block;margin:12px 0 0 auto;padding:7px 12px;border:1px solid var(--border2);border-radius:8px;background:#fff;color:var(--text);font:inherit;font-size:12px;cursor:pointer}
 .ai-copy:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .field input[readonly]{background:var(--surface2);color:var(--text-dim)}
+.tool-capacity-value{font-family:var(--mono);font-size:24px;font-weight:700;color:var(--green);line-height:1.2}
+.tool-capacity-value.short{color:var(--red)}
 .masked-key{-webkit-text-security:disc;text-security:disc}
 .ai-key-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}
 .ai-key-grid input{background:var(--bg);border:1px solid var(--border2);border-radius:var(--radius-sm);color:var(--text);padding:9px 11px;font-family:var(--mono);font-size:12px;outline:none;width:100%}
@@ -421,6 +423,7 @@ tbody td input:focus,tbody td select:focus{border-bottom-color:var(--accent)}
       </div>
     </div>
     <div class="card-body">
+      <div class="qresult reality show" id="insertCapacitySummary" aria-live="polite"></div>
       <p class="tip" style="margin-bottom:11px">Usage per part calculates inserts/tools needed. On hand is entered as packs, so order quantity is also packs.</p>
       <div class="tbl-wrap">
         <table class="stack-table"><thead><tr><th>Pocket</th><th>Tool / Insert</th><th>Op</th><th>Type</th><th>Supply</th><th>Pack Size</th><th>Usage/Part</th><th>Total Needed</th><th>On Hand Packs</th><th>To Order Packs</th><th></th></tr></thead>
@@ -528,7 +531,7 @@ tbody td input:focus,tbody td select:focus{border-bottom-color:var(--accent)}
         <input type="text" id="ai-input" placeholder="e.g. Are we on track? What if we add 50 parts?" style="flex:1;background:var(--bg);border:1px solid var(--border2);border-radius:var(--radius-sm);color:var(--text);padding:9px 11px;font-family:var(--sans);font-size:13px;outline:none" onkeydown="if(event.key==='Enter') askAI()">
         <button class="btn btn-green" onclick="askAI()" id="ask-btn">Ask</button>
       </div>
-      <div class="tip" style="margin-top:12px;font-family:var(--mono)" id="app-version-info">MGP | Version v51-progress-counts | Build 2026.12.11.03 | Cache v51</div>
+      <div class="tip" style="margin-top:12px;font-family:var(--mono)" id="app-version-info">MGP | Version v52-insert-capacity | Build 2026.12.11.04 | Cache v52</div>
     </div>
   </div>
 
@@ -1971,9 +1974,43 @@ function toolOrderCalc(t,tp){
   const to=typeof packs==='number'?(inHouse?0:Math.max(0,packs-Math.floor(oh))):'—';
   return {u,pk,oh,tn,packs,to,inHouse};
 }
+function insertInventoryCapacity(){
+  const configured=tools.filter(t=>String(t.type||'insert').toLowerCase()==='insert'
+    && [t.pocket,t.desc,t.op,t.usage,t.onhand].some(v=>String(v??'').trim()!==''));
+  const complete=configured.filter(t=>Number(t.usage)>0&&String(t.onhand??'').trim()!==''&&Number(t.unit)>0);
+  const limiting=complete.reduce((min,t)=>{
+    const pieces=Math.floor(Math.max(0,Number(t.onhand))*Number(t.unit));
+    const parts=Math.floor(pieces/Number(t.usage));
+    return !min||parts<min.parts?{tool:t,parts,pieces}:min;
+  },null);
+  return {configured:configured.length,complete:complete.length,missing:configured.length-complete.length,limiting};
+}
+function renderInsertCapacitySummary(){
+  const box=document.getElementById('insertCapacitySummary');
+  const capacity=insertInventoryCapacity();
+  const planned=Math.max(0,parseInt(document.getElementById('totalParts').value)||0);
+  if(!capacity.configured){
+    box.innerHTML='<strong>Parts supported by insert inventory</strong><br>Add insert rows with pack size, usage per part, and on-hand packs.';
+    return;
+  }
+  if(capacity.missing){
+    const known=capacity.limiting?` Lowest entered limit: ${capacity.limiting.parts.toLocaleString()} parts.`:'';
+    box.innerHTML=`<strong>Parts supported by insert inventory</strong><br><span class="tool-capacity-value">—</span><br>${capacity.missing} insert row(s) need usage, pack size, or on-hand packs.${known}`;
+    return;
+  }
+  const limit=capacity.limiting;
+  const label=escHtml(limit.tool.desc||limit.tool.pocket||'Unnamed insert');
+  const op=limit.tool.op?` (OP ${escHtml(limit.tool.op)})`:'';
+  const coverage=planned?(limit.parts>=planned
+    ? `Covers all ${planned.toLocaleString()} planned parts.`
+    : `Short by ${(planned-limit.parts).toLocaleString()} parts for the ${planned.toLocaleString()}-part plan.`)
+    :'Enter Total Parts on Plan to compare with this job.';
+  const capacityClass=planned&&limit.parts<planned?'tool-capacity-value short':'tool-capacity-value';
+  box.innerHTML=`<strong>Parts supported by insert inventory</strong><br><span class="${capacityClass}">${limit.parts.toLocaleString()}</span> parts<br>Limiting insert: ${label}${op}. ${coverage}<br><span class="tip">Based on the lowest capacity across ${capacity.complete} insert row(s); each row is treated as separate stock.</span>`;
+}
 function addTool(){ toolC++; tools.push({id:toolC,pocket:'',desc:'',op:'',type:'insert',supply:'purchase',unit:'10',usage:'',onhand:''}); renderTools(); recalc(); }
 function removeTool(id){ tools=tools.filter(t=>t.id!==id); renderTools(); recalc(); }
-function toolCh(id,f,v){ const t=tools.find(t=>t.id===id); if(t) t[f]=v; updateToolCalc(id); updateSummary(); save(); }
+function toolCh(id,f,v){ const t=tools.find(t=>t.id===id); if(t) t[f]=v; updateToolCalc(id); renderInsertCapacitySummary(); updateSummary(); save(); }
 function clearTools(){ if(!confirm('Clear all tooling?')) return; tools=[]; toolC=0; renderTools(); recalc(); }
 function updateToolCalc(id){
   const t=tools.find(t=>t.id===id);
@@ -1986,6 +2023,7 @@ function updateToolCalc(id){
   if(order){ order.textContent=calc.inHouse?'In-house':calc.to; order.className=typeof calc.to==='number'&&calc.to>0?'cv-alert':'cv'; }
 }
 function renderTools(){
+  renderInsertCapacitySummary();
   const tb=document.getElementById('toolBody');
   const tp=parseInt(document.getElementById('totalParts').value)||0;
   if(!tools.length){ tb.innerHTML='<tr class="empty-row"><td colspan="11">No tooling — click "+ Add Tool" to begin</td></tr>'; return; }
