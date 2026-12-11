@@ -168,8 +168,7 @@ tbody td input:focus,tbody td select:focus{border-bottom-color:var(--accent)}
 .ai-copy{display:block;margin:12px 0 0 auto;padding:7px 12px;border:1px solid var(--border2);border-radius:8px;background:#fff;color:var(--text);font:inherit;font-size:12px;cursor:pointer}
 .ai-copy:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .field input[readonly]{background:var(--surface2);color:var(--text-dim)}
-.tool-capacity-value{font-family:var(--mono);font-size:24px;font-weight:700;color:var(--green);line-height:1.2}
-.tool-capacity-value.short{color:var(--red)}
+.tool-capacity-value{font-family:var(--mono);font-size:28px;font-weight:800;color:var(--red);line-height:1.2}
 .masked-key{-webkit-text-security:disc;text-security:disc}
 .ai-key-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}
 .ai-key-grid input{background:var(--bg);border:1px solid var(--border2);border-radius:var(--radius-sm);color:var(--text);padding:9px 11px;font-family:var(--mono);font-size:12px;outline:none;width:100%}
@@ -531,7 +530,7 @@ tbody td input:focus,tbody td select:focus{border-bottom-color:var(--accent)}
         <input type="text" id="ai-input" placeholder="e.g. Are we on track? What if we add 50 parts?" style="flex:1;background:var(--bg);border:1px solid var(--border2);border-radius:var(--radius-sm);color:var(--text);padding:9px 11px;font-family:var(--sans);font-size:13px;outline:none" onkeydown="if(event.key==='Enter') askAI()">
         <button class="btn btn-green" onclick="askAI()" id="ask-btn">Ask</button>
       </div>
-      <div class="tip" style="margin-top:12px;font-family:var(--mono)" id="app-version-info">MGP | Version v53-insert-details | Build 2026.12.11.05 | Cache v53</div>
+      <div class="tip" style="margin-top:12px;font-family:var(--mono)" id="app-version-info">MGP | Version v54-insert-emphasis | Build 2026.12.11.06 | Cache v54</div>
     </div>
   </div>
 
@@ -2018,8 +2017,7 @@ function renderInsertCapacitySummary(){
     ? `Covers all ${planned.toLocaleString()} planned parts.`
     : `Short by ${(planned-limit.parts).toLocaleString()} parts for the ${planned.toLocaleString()}-part plan.`)
     :'Enter Total Parts on Plan to compare with this job.';
-  const capacityClass=planned&&limit.parts<planned?'tool-capacity-value short':'tool-capacity-value';
-  box.innerHTML=`<strong>Parts supported by insert inventory</strong><br><span class="${capacityClass}">${limit.parts.toLocaleString()}</span> parts<br>Limiting insert: ${label}${op}. ${coverage}<br><span class="tip">Based on the lowest capacity across ${capacity.complete} insert row(s); each row is treated as separate stock.</span>`;
+  box.innerHTML=`<strong>Parts supported by insert inventory</strong><br><span class="tool-capacity-value">${limit.parts.toLocaleString()}</span> parts<br>Limiting insert: ${label}${op}. ${coverage}<br><span class="tip">Based on the lowest capacity across ${capacity.complete} insert row(s); each row is treated as separate stock.</span>`;
 }
 function addTool(){ toolC++; tools.push({id:toolC,pocket:'',desc:'',op:'',type:'insert',supply:'purchase',unit:'10',usage:'',onhand:''}); renderTools(); recalc(); }
 function removeTool(id){ tools=tools.filter(t=>t.id!==id); renderTools(); recalc(); }
