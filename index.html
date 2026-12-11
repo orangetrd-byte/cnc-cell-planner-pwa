@@ -167,6 +167,7 @@ tbody td input:focus,tbody td select:focus{border-bottom-color:var(--accent)}
 #chat-log .ai-msg-bot li:last-child{border-bottom:0}
 .ai-copy{display:block;margin:12px 0 0 auto;padding:7px 12px;border:1px solid var(--border2);border-radius:8px;background:#fff;color:var(--text);font:inherit;font-size:12px;cursor:pointer}
 .ai-copy:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.field input[readonly]{background:var(--surface2);color:var(--text-dim)}
 .masked-key{-webkit-text-security:disc;text-security:disc}
 .ai-key-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}
 .ai-key-grid input{background:var(--bg);border:1px solid var(--border2);border-radius:var(--radius-sm);color:var(--text);padding:9px 11px;font-family:var(--mono);font-size:12px;outline:none;width:100%}
@@ -365,6 +366,8 @@ tbody td input:focus,tbody td select:focus{border-bottom-color:var(--accent)}
           <div class="field"><label>Finished Job Quantity</label><input type="number" id="doneParts" min="0" placeholder="0" oninput="recalc()"></div>
           <div class="field"><label>Scrap / Rework Parts</label><input type="number" id="scrapParts" min="0" placeholder="0" oninput="recalc()"></div>
         </div>
+        <div class="field" style="margin-top:10px"><label>Finished Quantity Source</label><select id="finishedQtyMode" onchange="recalc()"><option value="auto">Auto from final operation</option><option value="manual">Manual correction</option></select></div>
+        <p class="tip">Auto counts parts done at the final operation and fully completed travelers. Earlier operation progress stays separate.</p>
         <div class="frow" style="margin-top:10px">
           <div class="field"><label>Actual Cycle Time (optional)</label><input type="number" id="actualCycle" min="0" step="0.01" placeholder="0.00" oninput="recalc()"></div>
           <div class="field"><label>Actual Cycle Unit</label><select id="actualCycleUnit" onchange="recalc()"><option value="min">min / part</option><option value="hr">hr / part</option></select></div>
@@ -379,6 +382,10 @@ tbody td input:focus,tbody td select:focus{border-bottom-color:var(--accent)}
           <div class="mini-box"><div class="mini-label">Remaining</div><div class="mini-val" id="p-remain">--</div></div>
           <div class="mini-box"><div class="mini-label">Pace Needed</div><div class="mini-val" id="p-pace">--</div></div>
           <div class="mini-box"><div class="mini-label">Capacity / Shift</div><div class="mini-val" id="p-cap">--</div></div>
+        </div>
+        <div class="mini-grid">
+          <div class="mini-box"><div class="mini-label">Done at Current Ops</div><div class="mini-val" id="p-op-done">--</div></div>
+          <div class="mini-box"><div class="mini-label">Finished Job Parts</div><div class="mini-val" id="p-job-done">--</div></div>
         </div>
         <div class="qresult reality show" id="progressWip"></div>
         <div class="qresult reality" id="progressResult"></div>
@@ -521,7 +528,7 @@ tbody td input:focus,tbody td select:focus{border-bottom-color:var(--accent)}
         <input type="text" id="ai-input" placeholder="e.g. Are we on track? What if we add 50 parts?" style="flex:1;background:var(--bg);border:1px solid var(--border2);border-radius:var(--radius-sm);color:var(--text);padding:9px 11px;font-family:var(--sans);font-size:13px;outline:none" onkeydown="if(event.key==='Enter') askAI()">
         <button class="btn btn-green" onclick="askAI()" id="ask-btn">Ask</button>
       </div>
-      <div class="tip" style="margin-top:12px;font-family:var(--mono)" id="app-version-info">MGP | Version v50-forecast-scope | Build 2026.12.11.02 | Cache v50</div>
+      <div class="tip" style="margin-top:12px;font-family:var(--mono)" id="app-version-info">MGP | Version v51-progress-counts | Build 2026.12.11.03 | Cache v51</div>
     </div>
   </div>
 
@@ -884,7 +891,7 @@ let saveTimer=null;
 let saveErrorShown=false;
 const SK_RECOVERY=SK+'-recovery';
 function getPersistedState(){
-  const fields=['partNum','jobNum','machine','totalParts','shiftHours','daysPerWeek','breakMins','shiftsPerDay','startDate','endDate','doneParts','scrapParts','actualCycle','actualCycleUnit','uptimePct','progressDate'];
+  const fields=['partNum','jobNum','machine','totalParts','shiftHours','daysPerWeek','breakMins','shiftsPerDay','startDate','endDate','doneParts','finishedQtyMode','scrapParts','actualCycle','actualCycleUnit','uptimePct','progressDate'];
   const job={};
   fields.forEach(id=>{ const el=document.getElementById(id); if(el) job[id]=el.value; });
   return {job,ops,tools,holidays,workOrders,opC,toolC,woC};
@@ -933,6 +940,7 @@ function load(){
     if(st.job) Object.entries(st.job).forEach(([id,v])=>{ const el=document.getElementById(id); if(el) el.value=v; });
     ops=(st.ops||[]).map(o=>({...o,moveQty:o.moveQty||1}));
     tools=st.tools||[]; holidays=st.holidays||[]; workOrders=(st.workOrders||[]).map(normalizeWO);
+    if(!st.job?.finishedQtyMode) document.getElementById('finishedQtyMode').value=(parseInt(st.job?.doneParts)||0)>0?'manual':'auto';
     opC=st.opC||ops.length; toolC=st.toolC||tools.length; woC=st.woC||workOrders.length;
     persistNow();
   }catch(e){}
@@ -942,7 +950,7 @@ function load(){
     'partNum','jobNum','machine','totalParts',
     'shiftHours','daysPerWeek','breakMins','shiftsPerDay',
     'startDate','endDate',
-    'doneParts','scrapParts','actualCycle','actualCycleUnit',
+    'doneParts','finishedQtyMode','scrapParts','actualCycle','actualCycleUnit',
     'uptimePct','progressDate'
   ];
 
@@ -1008,6 +1016,7 @@ function applyBackupState(st){
     currentOp:w.currentOp || (w.status==='Complete' ? 'COMPLETE' : firstRouteOp()),
     completedOps:Array.isArray(w.completedOps)?w.completedOps:[]
   })).map(normalizeWO);
+  if(!job.finishedQtyMode) document.getElementById('finishedQtyMode').value=(parseInt(job.doneParts)||0)>0?'manual':'auto';
 
   opC=st.opC||ops.length;
   toolC=st.toolC||tools.length;
@@ -1071,6 +1080,7 @@ function clearAllData(){
   document.getElementById('breakMins').value='30';
   document.getElementById('shiftsPerDay').value='1';
   document.getElementById('actualCycleUnit').value='min';
+  document.getElementById('finishedQtyMode').value='auto';
   document.getElementById('uptimePct').value='85';
   seedGovHolidays();
   renderH(); renderWOs(); renderOps(); renderTools(); recalc();
@@ -1186,9 +1196,13 @@ function woCurrentDone(w){
   if(!w.currentOp||w.currentOp==='COMPLETE') return 0;
   return Math.max(0,parseInt(w.opProgress?.[String(w.currentOp)])||0);
 }
+function woRequiredQty(w){
+  if(nextRouteOp(w.currentOp)==='COMPLETE') return Math.max(1,parseInt(w.qty)||1);
+  return opMoveQty(w.currentOp);
+}
 function woReleaseReady(w){
   if(!w.currentOp||w.currentOp==='COMPLETE') return false;
-  return woCurrentDone(w)>=opMoveQty(w.currentOp);
+  return woCurrentDone(w)>=woRequiredQty(w);
 }
 function woCanAdvance(w){
   const cur=w.currentOp || (w.status==='Complete' ? 'COMPLETE' : firstRouteOp());
@@ -1376,6 +1390,7 @@ function localAssistantJobStatusAnswer(q){
   const unreleased=Math.max(0,tp-woQty);
   const travelerStats=travelerReadinessStats();
   const completed=completedOperationStats();
+  const progressCounts=travelerProgressCounts();
   const stats=operationHourStats(tp||woQty);
   const forecast=timeFrameForecast(tp||woQty,stats);
   const lines=[
@@ -1384,6 +1399,8 @@ function localAssistantJobStatusAnswer(q){
     `- Traveler quantity: ${woQty}`,
     `- Not yet on travelers: ${unreleased}`,
     `- Forecast scope: ${tp||woQty} parts in this plan`,
+    `- Done at current operations: ${progressCounts.currentOps}`,
+    `- Finished job parts: ${Math.max(0,parseInt(document.getElementById('doneParts')?.value)||0)}`,
     `- Travelers by op: ${travelerStats.currentText}`,
     `- Ready to advance: ${travelerStats.readyText}`,
     `- Recorded completed op steps: ${completed.total}/${completed.possible}`
@@ -1581,7 +1598,8 @@ function localAssistantHelpAnswer(q){
     return answer('Move Qty',[
       'Move Qty is the minimum good pieces needed at the current operation before the next operation is released.',
       'Example: OP40 Move Qty 10 means OP50 is not ready until 10 pieces are done at OP40.',
-      'Enter Done @ Op on the traveler; the Advance button unlocks when the move quantity is met.'
+      'Enter Done @ Op on the traveler; the Advance button unlocks when the move quantity is met.',
+      'At the final operation, all parts on the traveler must be done before the whole traveler can be marked Complete.'
     ]);
   }
   if(topic([/\breport\b/,/\breports\b/,/\bcompleted\s*operation\b/,/\bcompleted\s*ops\b/,/\boperation\s*report\b/])){
@@ -1643,7 +1661,7 @@ function travelerFlowText(w){
   const cur=w.currentOp==='COMPLETE'?'COMPLETE':(w.currentOp?'OP '+w.currentOp:'No route');
   const next=nextRouteOp(w.currentOp);
   const nextText=next==='COMPLETE'?'COMPLETE':(next?'OP '+next:'--');
-  const move=w.currentOp==='COMPLETE'?0:opMoveQty(w.currentOp);
+  const move=w.currentOp==='COMPLETE'?0:woRequiredQty(w);
   const done=woCurrentDone(w);
   const block=woAdvanceBlockReason(w);
   const release=w.currentOp==='COMPLETE'?'Complete':(woCanAdvance(w)?'<span class="ready-pill">Ready</span>':(block||`Needs ${Math.max(0,move-done)} more`));
@@ -1831,7 +1849,7 @@ function renderWOs(){
     const cur=w.currentOp || (w.status==='Complete' ? 'COMPLETE' : firstRouteOp());
     const canAdvance=woCanAdvance(w);
     const doneAtOp=woCurrentDone(w);
-    const releaseTitle=cur==='COMPLETE'?'Complete':`Move Qty ${opMoveQty(cur)}`;
+    const releaseTitle=cur==='COMPLETE'?'Complete':`Required Qty ${woRequiredQty(w)}`;
     const rowClass=canAdvance?' class="ready-row"':(woBlocksAdvance(w)&&w.status!=='Complete'?' class="hold-row"':'');
 
     return `
@@ -1991,7 +2009,30 @@ function renderTools(){
 }
 
 // RECALC
+function travelerProgressCounts(){
+  const route=routeOps();
+  const finalOp=route.length?String(route[route.length-1].num):'';
+  return workOrders.reduce((counts,raw)=>{
+    const w=normalizeWO(raw);
+    const qty=Math.max(0,parseInt(w.qty)||0);
+    if(w.status==='Complete'||w.currentOp==='COMPLETE'){
+      counts.finished+=qty;
+      return counts;
+    }
+    const done=Math.min(qty,woCurrentDone(w));
+    if(finalOp&&String(w.currentOp)===finalOp) counts.finished+=done;
+    else counts.currentOps+=done;
+    return counts;
+  },{finished:0,currentOps:0});
+}
+function syncFinishedJobQuantity(){
+  const mode=document.getElementById('finishedQtyMode').value;
+  const input=document.getElementById('doneParts');
+  input.readOnly=mode==='auto';
+  if(mode==='auto') input.value=String(travelerProgressCounts().finished);
+}
 function recalc(){
+  syncFinishedJobQuantity();
   const tp=parseInt(document.getElementById('totalParts').value)||0;
   const dpw=parseInt(document.getElementById('daysPerWeek').value)||5;
   const s=document.getElementById('startDate').value;
@@ -2043,6 +2084,9 @@ function renderProgressWip(){
 
 function updateProgressReality(){
   renderProgressWip();
+  const progressCounts=travelerProgressCounts();
+  document.getElementById('p-op-done').textContent=progressCounts.currentOps.toLocaleString();
+  document.getElementById('p-job-done').textContent=(Math.max(0,parseInt(document.getElementById('doneParts').value)||0)).toLocaleString();
   const tp=parseInt(document.getElementById('totalParts').value)||0;
   const dpw=parseInt(document.getElementById('daysPerWeek').value)||5;
   const s=document.getElementById('startDate').value;
@@ -2387,7 +2431,7 @@ function getJobContext(){
   const woText=workOrders.length?workOrders.map(raw=>{
     const w=normalizeWO(raw);
     const doneAtOp=woCurrentDone(w);
-    const move=w.currentOp==='COMPLETE'?0:opMoveQty(w.currentOp);
+    const move=w.currentOp==='COMPLETE'?0:woRequiredQty(w);
     const next=w.currentOp==='COMPLETE'?'COMPLETE':nextRouteOp(w.currentOp);
     return `${w.num||'unnumbered'} batch ${w.batch||'Unbatched'} qty ${parseInt(w.qty)||0} current ${w.currentOp==='COMPLETE'?'COMPLETE':'OP '+w.currentOp} status ${w.status||'Not Started'} done_at_current_op ${doneAtOp}/${move} next ${next==='COMPLETE'?'COMPLETE':'OP '+next} ready_to_advance ${woCanAdvance(w)} completed_history ${completedOpsText(w)}`;
   }).join('; '):'None defined';
