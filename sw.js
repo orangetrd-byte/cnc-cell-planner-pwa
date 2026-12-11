@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cnc-cell-planner-v51-progress-counts';
+const CACHE_NAME = 'cnc-cell-planner-v52-insert-capacity';
 const APP_SHELL = [
   './',
   './index.html',
