@@ -161,6 +161,12 @@ tbody td input:focus,tbody td select:focus{border-bottom-color:var(--accent)}
 .ai-msg-user{background:var(--accent);color:#fff;align-self:flex-end;border-bottom-right-radius:3px}
 .ai-msg-err{background:var(--red-light);color:var(--red);align-self:flex-start}
 .ai-msg-thinking{background:var(--surface2);color:var(--text-dim);align-self:flex-start;font-style:italic;font-size:12px}
+#chat-log{min-height:260px;max-height:65vh;overflow-y:auto;margin-bottom:12px;display:flex;flex-direction:column;gap:10px;padding:10px;background:var(--surface2);border:1px solid var(--border);border-radius:12px}
+#chat-log .ai-msg-bot,#chat-log .ai-msg-err{width:100%;max-width:100%}
+#chat-log .ai-msg-bot li{padding:5px 0;border-bottom:1px solid rgba(0,0,0,.07)}
+#chat-log .ai-msg-bot li:last-child{border-bottom:0}
+.ai-copy{display:block;margin:12px 0 0 auto;padding:7px 12px;border:1px solid var(--border2);border-radius:8px;background:#fff;color:var(--text);font:inherit;font-size:12px;cursor:pointer}
+.ai-copy:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .masked-key{-webkit-text-security:disc;text-security:disc}
 .ai-key-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}
 .ai-key-grid input{background:var(--bg);border:1px solid var(--border2);border-radius:var(--radius-sm);color:var(--text);padding:9px 11px;font-family:var(--mono);font-size:12px;outline:none;width:100%}
@@ -508,14 +514,14 @@ tbody td input:focus,tbody td select:focus{border-bottom-color:var(--accent)}
           <p class="tip">Keys stay in this browser. Some providers may require a small server proxy if their API blocks direct browser calls.</p>
         </div>
       </div>
-      <div id="chat-log" style="min-height:80px;max-height:320px;overflow-y:auto;margin-bottom:12px;display:flex;flex-direction:column;gap:8px">
+      <div id="chat-log" aria-label="Assistant conversation">
         <div class="ai-msg ai-msg-bot">👋 Hi! I'm your job assistant. Ask me anything about this job — scheduling, tooling, pace, what-ifs — and I'll answer based on your current data.</div>
       </div>
       <div style="display:flex;gap:8px">
         <input type="text" id="ai-input" placeholder="e.g. Are we on track? What if we add 50 parts?" style="flex:1;background:var(--bg);border:1px solid var(--border2);border-radius:var(--radius-sm);color:var(--text);padding:9px 11px;font-family:var(--sans);font-size:13px;outline:none" onkeydown="if(event.key==='Enter') askAI()">
         <button class="btn btn-green" onclick="askAI()" id="ask-btn">Ask</button>
       </div>
-      <div class="tip" style="margin-top:12px;font-family:var(--mono)" id="app-version-info">MGP | Version v48-op-time-guard | Build 2026.07.18.01 | Cache v48</div>
+      <div class="tip" style="margin-top:12px;font-family:var(--mono)" id="app-version-info">MGP | Version v49-assistant-ui | Build 2026.12.11.01 | Cache v49</div>
     </div>
   </div>
 
@@ -2458,6 +2464,32 @@ function addMsg(text,type){
   const div=document.createElement('div');
   div.className='ai-msg ai-msg-'+type;
   div.innerHTML=formatAIMessage(text,type);
+  if(type==='bot'||type==='err'){
+    const copy=document.createElement('button');
+    copy.type='button';
+    copy.className='ai-copy';
+    copy.textContent='Copy response';
+    copy.setAttribute('aria-label','Copy assistant response');
+    copy.addEventListener('click',async()=>{
+      try{
+        if(!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable');
+        await navigator.clipboard.writeText(String(text));
+        copy.textContent='Copied';
+      }catch{
+        const field=document.createElement('textarea');
+        field.value=String(text);
+        field.style.position='fixed';
+        field.style.opacity='0';
+        document.body.appendChild(field);
+        field.select();
+        try{ copy.textContent=document.execCommand('copy')?'Copied':'Copy failed'; }
+        catch{ copy.textContent='Copy failed'; }
+        finally{ field.remove(); }
+      }
+      setTimeout(()=>{ copy.textContent='Copy response'; },2000);
+    });
+    div.appendChild(copy);
+  }
   log.appendChild(div);
   log.scrollTop=log.scrollHeight;
   return div;
