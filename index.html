@@ -737,8 +737,10 @@ function operationHourStats(parts){
   const byMachine={};
   const shiftLoad=[];
   let total=0,bottleneck=0,bottleneckOp=null,bottleneckDays=0,bottleneckDayOp=null;
+  const unreleased=Math.max(0,(parseInt(parts)||0)-workOrderQty());
   ops.forEach(o=>{
-    const cap=opCapacity(o,parts,true,1,true);
+    const releasedRemaining=workOrders.length?opRemainingQty(o,parts):0;
+    const cap=opCapacity(o,releasedRemaining+unreleased,true,1,false);
     if(!cap) return;
     const hrs=cap.totalMin/60;
     const shiftCount=cap.shiftCount;
@@ -1365,6 +1367,7 @@ function localAssistantJobStatusAnswer(q){
   if(!wantsStatus) return '';
   const tp=parseInt(document.getElementById('totalParts')?.value)||0;
   const woQty=workOrderQty();
+  const unreleased=Math.max(0,tp-woQty);
   const travelerStats=travelerReadinessStats();
   const completed=completedOperationStats();
   const stats=operationHourStats(tp||woQty);
@@ -1373,16 +1376,18 @@ function localAssistantJobStatusAnswer(q){
     'Local planner status:',
     `- Planned parts: ${tp||'not set'}`,
     `- Traveler quantity: ${woQty}`,
+    `- Not yet on travelers: ${unreleased}`,
     `- Travelers by op: ${travelerStats.currentText}`,
     `- Ready to advance: ${travelerStats.readyText}`,
-    `- Completed op steps: ${completed.total}/${completed.possible}`
+    `- Recorded completed op steps: ${completed.total}/${completed.possible}`
   ];
   if(stats?.bottleneckOp){
     lines.push(`- Bottleneck: OP ${stats.bottleneckOp.num}, ${stats.bottleneck.toFixed(1)} hr`);
   }
   if(forecast?.projectedFinish){
-    lines.push(`- Projected finish: ${forecast.projectedFinish}`);
-    if(forecast.margin!==null) lines.push(`- Deadline margin: ${forecast.margin} working day(s)`);
+    lines.push(`- Operation-based finish if unreleased parts are available now: ${forecast.projectedFinish}`);
+    if(unreleased>0) lines.push('- Actual finish depends on when unreleased parts arrive; deadline margin is not yet reliable.');
+    else if(forecast.margin!==null) lines.push(`- Deadline margin: ${forecast.margin} working day(s)`);
   }
   if(!workOrders.length) lines.push('- No travelers entered yet.');
   return lines.join('\n');
@@ -1456,6 +1461,7 @@ function localAssistantScheduleRiskAnswer(q){
   const wantsRisk=/\b(risk|biggest risk|schedule risk|bottleneck|late|behind|problem|concern|plain english)\b/.test(text);
   if(!wantsRisk) return '';
   const parts=parseInt(document.getElementById('totalParts')?.value)||workOrderQty()||0;
+  const unreleased=Math.max(0,parts-workOrderQty());
   if(!parts) return 'Local planner risk:\n- No part quantity or travelers are entered yet, so schedule risk cannot be calculated.';
   const stats=operationHourStats(parts);
   const forecast=timeFrameForecast(parts,stats);
@@ -1471,8 +1477,9 @@ function localAssistantScheduleRiskAnswer(q){
     lines.push('- Biggest risk: operation times are incomplete, so the bottleneck cannot be identified yet.');
   }
   if(forecast?.projectedFinish){
-    lines.push(`- Projected finish: ${forecast.projectedFinish}.`);
-    if(forecast.margin!==null){
+    lines.push(`- Operation-based finish if unreleased parts are available now: ${forecast.projectedFinish}.`);
+    if(unreleased>0) lines.push(`- ${unreleased} parts are not yet on travelers; actual finish depends on their arrival date.`);
+    else if(forecast.margin!==null){
       lines.push(forecast.margin>=0
         ? `- Deadline margin: ${forecast.margin} working day(s) available.`
         : `- Deadline risk: ${Math.abs(forecast.margin)} working day(s) late at current load.`);
@@ -1480,7 +1487,7 @@ function localAssistantScheduleRiskAnswer(q){
   }
   lines.push(`- Current WIP: ${travelerStats.currentText}.`);
   lines.push(`- Ready to advance: ${travelerStats.readyText}.`);
-  lines.push(`- Completed op steps: ${completed.total}/${completed.possible}.`);
+  lines.push(`- Recorded completed op steps: ${completed.total}/${completed.possible}.`);
   return lines.join('\n');
 }
 function localAssistantInsertInventoryAnswer(q){
